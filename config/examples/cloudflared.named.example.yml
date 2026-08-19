@@ -1,0 +1,7 @@
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /absolute/private/path/to/tunnel-credentials.json
+ingress:
+  - hostname: dsh.example.com
+    path: ^/m(?:/.*)?$
+    service: http://127.0.0.1:3080
+  - service: http_status:404

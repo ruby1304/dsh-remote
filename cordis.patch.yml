@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-remote
+      name: '@ruby1304/dsh-remote'
+      config: {}

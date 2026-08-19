@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DSH Remote setup</title>
+    <link rel="stylesheet" href="/remote/admin.css">
+    <script src="/remote/admin.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">LOCAL CONTROL PLANE</p>
+          <h1>DSH Remote</h1>
+          <p id="summary">Loading the local plugin…</p>
+        </div>
+        <span id="version" class="pill"></span>
+      </header>
+
+      <section>
+        <h2>Pair a phone</h2>
+        <p>Generate a short-lived, single-use link. The pairing secret stays in the URL fragment and is removed by the phone immediately.</p>
+        <button id="issue-button" class="primary" type="button">Generate pairing link</button>
+        <div id="pair-result" class="result hidden">
+          <label for="pair-url">Pairing link</label>
+          <div class="row">
+            <input id="pair-url" readonly>
+            <button id="copy-button" type="button">Copy</button>
+          </div>
+          <small id="pair-expiry"></small>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title">
+          <div>
+            <h2>Paired devices</h2>
+            <p>Revocation closes that device's live event streams immediately.</p>
+          </div>
+          <button id="revoke-all-button" class="danger" type="button">Revoke all</button>
+        </div>
+        <div id="device-list" class="device-list"></div>
+      </section>
+
+      <section id="cloudflare-section">
+        <div class="section-title">
+          <div>
+            <h2>HTTPS setup</h2>
+            <p id="cloudflare-summary">Checking the local Cloudflare adapter…</p>
+          </div>
+          <span id="setup-phase" class="pill">loading</span>
+        </div>
+
+        <div id="setup-recovery" class="callout hidden">
+          <strong>Setup needs attention</strong>
+          <p id="setup-error"></p>
+          <p id="setup-intents"></p>
+        </div>
+
+        <form id="setup-form">
+          <div class="field-grid">
+            <label>Phone hostname<input id="setup-hostname" autocomplete="off" placeholder="dsh.example.com" required></label>
+            <label>OTP email allowed to sign in<input id="setup-email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+          </div>
+          <label id="account-field" class="hidden">Cloudflare account<select id="setup-account"></select></label>
+          <label>API credential
+            <select id="credential-source">
+              <option value="keychain">This Mac's configured Keychain item</option>
+              <option value="request">Paste a Cloudflare API Token</option>
+            </select>
+          </label>
+          <label id="token-field">Cloudflare API Token
+            <input id="setup-token" type="password" autocomplete="off" spellcheck="false">
+            <small>Used only in this request. It is never written to the journal, browser storage, package, or logs.</small>
+          </label>
+          <div class="permission-list"><strong>Required Token permissions</strong><ul id="setup-permissions"></ul></div>
+          <button id="plan-button" class="primary" type="submit">1. Check and preview</button>
+        </form>
+
+        <div id="plan-result" class="result hidden">
+          <h3>Change preview</h3>
+          <ul id="plan-actions"></ul>
+          <div id="plan-conflicts" class="callout hidden"></div>
+          <label>Type the exact hostname to confirm<input id="setup-confirmation" autocomplete="off"></label>
+          <button id="apply-button" class="primary" type="button">2. Apply this plan</button>
+        </div>
+
+        <div id="setup-actions" class="result hidden">
+          <p id="propagation-note" class="callout hidden">Cloudflare propagation can take about 60–90 seconds. Keep this page open; verification is working, not stuck.</p>
+          <div class="button-row">
+            <button id="verify-button" class="primary" type="button">3. Verify HTTPS and Access</button>
+            <button id="rollback-button" class="danger" type="button">Safe rollback</button>
+          </div>
+          <div id="verification-result" class="callout hidden"></div>
+        </div>
+      </section>
+
+      <div id="notice" class="notice hidden" role="status"></div>
+    </main>
+  </body>
+</html>

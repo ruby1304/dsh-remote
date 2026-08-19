@@ -1,0 +1,15 @@
+node_modules/
+dist/
+assets/mobile.js
+assets/mobile.js.map
+coverage/
+*.tgz
+.DS_Store
+.env
+.env.*
+!.env.example
+.dsh-remote/
+*.journal.json
+*.devices.json
+*.credentials.json
+config/local/

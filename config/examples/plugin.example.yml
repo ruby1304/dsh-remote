@@ -1,0 +1,14 @@
+- insert:
+    - id: dsh-remote
+      name: '@ruby1304/dsh-remote'
+      config:
+        # Optional when the HTTPS wizard will save it after apply.
+        # publicBaseUrl: https://dsh.example.com
+        localDshOrigin: http://127.0.0.1:3080
+        stateDir: ~/.dsh/remote
+        pairingTtlMinutes: 10
+        deviceTtlDays: 30
+        maxPromptChars: 20000
+        # Optional macOS Keychain selector. Never put the Token itself here.
+        # cloudflareApiTokenKeychainService: your-keychain-service-name
+        # cloudflareApiTokenKeychainAccount: your-keychain-account

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1420">
+    <meta name="color-scheme" content="dark light">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>DSH Remote</title>
+    <link rel="manifest" href="/m/manifest.webmanifest">
+    <link rel="icon" href="/m/icon-192.png">
+    <link rel="apple-touch-icon" href="/m/icon-192.png">
+    <link rel="stylesheet" href="/m/mobile.css">
+    <script src="/m/mobile.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <button id="back-button" class="icon-button hidden" type="button" aria-label="Back">←</button>
+        <div class="brand" aria-label="DSH Remote">
+          <img class="brand-logo" src="/m/icon-192.png" alt="">
+          <div class="brand-copy">
+            <strong>DSH Remote</strong>
+            <span id="connection-status">Starting…</span>
+          </div>
+        </div>
+        <button id="refresh-button" class="icon-button" type="button" aria-label="Refresh">↻</button>
+      </header>
+
+      <main>
+        <section id="pair-view" class="view hidden" aria-labelledby="pair-title">
+          <div class="empty-card">
+            <img class="hero-logo" src="/m/icon-192.png" alt="">
+            <h1 id="pair-title">Pair this phone</h1>
+            <p id="pair-help">Open a fresh pairing link generated on your computer.</p>
+            <form id="pair-form" class="stack hidden">
+              <label for="device-name">Device name</label>
+              <input id="device-name" name="deviceName" maxlength="64" autocomplete="off">
+              <button id="pair-button" class="primary" type="submit">Pair securely</button>
+            </form>
+          </div>
+        </section>
+
+        <section id="sessions-view" class="view hidden" aria-labelledby="sessions-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="sessions-title">Sessions</h1>
+              <p id="sessions-subtitle">The same sessions running on this computer.</p>
+            </div>
+            <button id="new-session-button" class="primary compact" type="button">New</button>
+          </div>
+          <div id="session-list" class="session-list" role="list"></div>
+          <button id="unpair-button" class="text-button danger" type="button">Unpair this phone</button>
+        </section>
+
+        <section id="chat-view" class="view chat-view hidden" aria-labelledby="chat-title">
+          <div class="chat-heading">
+            <div>
+              <h1 id="chat-title">Session</h1>
+              <p id="chat-meta"></p>
+            </div>
+            <button id="stop-button" class="danger-button" type="button">Stop turn</button>
+          </div>
+          <div id="queue-status" class="queue-status hidden"></div>
+          <div id="interaction-list" class="interaction-list"></div>
+          <button id="load-older-button" class="text-button hidden" type="button">Load older messages</button>
+          <div id="message-list" class="message-list" aria-live="polite"></div>
+          <form id="composer" class="composer">
+            <label class="sr-only" for="prompt-input">Message</label>
+            <textarea id="prompt-input" rows="2" maxlength="20000" placeholder="Message DSH…"></textarea>
+            <div class="composer-actions">
+              <select id="prompt-mode" aria-label="Delivery mode">
+                <option value="queue">Queue</option>
+                <option value="steer">Steer</option>
+              </select>
+              <button id="send-button" class="primary" type="submit">Send</button>
+            </div>
+          </form>
+        </section>
+      </main>
+
+      <div id="toast" class="toast hidden" role="status"></div>
+    </div>
+  </body>
+</html>
