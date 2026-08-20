@@ -8,7 +8,12 @@ interface Envelope<T> {
 }
 
 export interface CloudflareAccount { id: string; name: string }
-export interface CloudflareZone { id: string; name: string; status?: string; account?: { id?: string } }
+export interface CloudflareZone {
+  id: string
+  name: string
+  status?: string
+  account?: { id?: string; name?: string }
+}
 export interface CloudflareTunnel { id: string; name: string; config_src?: string; deleted_at?: string | null; status?: string }
 export interface CloudflareDnsRecord { id: string; type: string; name: string; content: string; proxied?: boolean }
 export interface CloudflareIdentityProvider { id: string; type: string; name: string }
@@ -35,8 +40,7 @@ type FetchLike = typeof fetch
 
 export interface CloudflareClient {
   verifyToken(): Promise<void>
-  listAccounts(): Promise<CloudflareAccount[]>
-  listZones(accountId: string): Promise<CloudflareZone[]>
+  listZones(): Promise<CloudflareZone[]>
   listTunnels(accountId: string): Promise<CloudflareTunnel[]>
   getTunnel(accountId: string, tunnelId: string): Promise<CloudflareTunnel>
   createTunnel(accountId: string, body: { name: string; tunnelSecret: string }): Promise<CloudflareTunnel>
@@ -81,12 +85,8 @@ export class CloudflareApi implements CloudflareClient {
     await this.#request('GET', '/user/tokens/verify')
   }
 
-  async listAccounts(): Promise<CloudflareAccount[]> {
-    return this.#list<CloudflareAccount>('/accounts')
-  }
-
-  async listZones(accountId: string): Promise<CloudflareZone[]> {
-    return this.#list<CloudflareZone>(`/zones?account.id=${id(accountId)}&status=active`)
+  async listZones(): Promise<CloudflareZone[]> {
+    return this.#list<CloudflareZone>('/zones?status=active')
   }
 
   async listTunnels(accountId: string): Promise<CloudflareTunnel[]> {

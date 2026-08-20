@@ -21,22 +21,36 @@ const TOKEN = 'test-token-that-is-never-persisted-123456'
 
 class FakeCloudflare implements CloudflareClient {
   readonly calls: string[] = []
+  readonly zones = [{
+    id: ZONE_ID,
+    name: 'example.test',
+    status: 'active',
+    account: { id: ACCOUNT_ID, name: 'Test account' },
+  }]
   readonly tunnels: CloudflareTunnel[] = []
   readonly dns: CloudflareDnsRecord[] = []
   readonly idps: CloudflareIdentityProvider[] = []
   readonly apps: CloudflareAccessApplication[] = []
   readonly policies: CloudflareAccessPolicy[] = []
   failNextAppUpdate = false
+  failNextTunnelCreate: 'before' | 'after' | null = null
 
   async verifyToken() { this.calls.push('verify') }
-  async listAccounts() { this.calls.push('list-accounts'); return [{ id: ACCOUNT_ID, name: 'Test account' }] }
-  async listZones() { this.calls.push('list-zones'); return [{ id: ZONE_ID, name: 'example.test', status: 'active' }] }
+  async listZones() { this.calls.push('list-zones'); return [...this.zones] }
   async listTunnels() { this.calls.push('list-tunnels'); return [...this.tunnels] }
   async getTunnel(_accountId: string, tunnelId: string) { return this.tunnels.find(item => item.id === tunnelId)! }
   async createTunnel(_accountId: string, body: { name: string }) {
     this.calls.push('create-tunnel')
+    if (this.failNextTunnelCreate === 'before') {
+      this.failNextTunnelCreate = null
+      throw new Error('simulated failure before tunnel create')
+    }
     const tunnel = { id: 'tunnel-id', name: body.name, config_src: 'local', status: 'inactive' }
     this.tunnels.push(tunnel)
+    if (this.failNextTunnelCreate === 'after') {
+      this.failNextTunnelCreate = null
+      throw new Error('simulated lost tunnel create response')
+    }
     return tunnel
   }
   async deleteTunnel(_accountId: string, tunnelId: string) {
@@ -182,6 +196,70 @@ const requestCredential = { credentialSource: 'request' as const, token: TOKEN }
 const target = { hostname: 'remote.example.test', email: 'ruby@example.test' }
 
 describe('Cloudflare setup wizard', () => {
+  it('retries a pending external create only when an exact read-back finds no candidate', async () => {
+    const cloudflare = new FakeCloudflare()
+    cloudflare.failNextTunnelCreate = 'before'
+    const test = await harness({ cloudflare })
+
+    await expect(test.service.apply({ ...target, ...requestCredential, confirmation: target.hostname }))
+      .rejects.toThrow('simulated failure before tunnel create')
+    await expect(test.service.apply({ ...target, ...requestCredential, confirmation: target.hostname }))
+      .resolves.toMatchObject({ phase: 'completed' })
+    expect(cloudflare.calls.filter(call => call === 'create-tunnel')).toHaveLength(2)
+  })
+
+  it('keeps a pending external create ambiguous when exact read-back finds a candidate', async () => {
+    const cloudflare = new FakeCloudflare()
+    cloudflare.failNextTunnelCreate = 'after'
+    const test = await harness({ cloudflare })
+
+    await expect(test.service.apply({ ...target, ...requestCredential, confirmation: target.hostname }))
+      .rejects.toThrow('simulated lost tunnel create response')
+    await expect(test.service.apply({ ...target, ...requestCredential, confirmation: target.hostname }))
+      .rejects.toMatchObject({ code: 'ambiguous-create' })
+    expect(cloudflare.calls.filter(call => call === 'create-tunnel')).toHaveLength(1)
+  })
+
+  it('asks for an account only when matching zones belong to more than one account', async () => {
+    const cloudflare = new FakeCloudflare()
+    cloudflare.zones.push({
+      id: 'c'.repeat(32),
+      name: 'example.test',
+      status: 'active',
+      account: { id: 'd'.repeat(32), name: 'Second account' },
+    })
+    const test = await harness({ cloudflare })
+
+    const unresolved = await test.service.plan({ ...target, ...requestCredential })
+    expect(unresolved).toMatchObject({
+      ready: false,
+      conflicts: ['Choose a Cloudflare account'],
+      accounts: [
+        { id: 'd'.repeat(32), name: 'Second account' },
+        { id: ACCOUNT_ID, name: 'Test account' },
+      ],
+    })
+
+    const selected = await test.service.plan({ ...target, ...requestCredential, accountId: ACCOUNT_ID })
+    expect(selected).toMatchObject({
+      ready: true,
+      target: { accountId: ACCOUNT_ID, zoneId: ZONE_ID },
+    })
+  })
+
+  it('rejects a deeper hostname that default Cloudflare Universal SSL cannot cover', async () => {
+    const test = await harness()
+    const plan = await test.service.plan({
+      ...requestCredential,
+      hostname: 'remote.tools.example.test',
+      email: target.email,
+    })
+    expect(plan.ready).toBe(false)
+    expect(plan.conflicts).toContain(
+      'The one-click wizard requires a hostname exactly one label below the active zone so default Cloudflare TLS covers it',
+    )
+  })
+
   it('plans and applies a least-exposure tunnel, exact-email OTP Access policy, and private files', async () => {
     const test = await harness()
     const plan = await test.service.plan({ ...target, ...requestCredential })
@@ -250,7 +328,7 @@ describe('Cloudflare setup wizard', () => {
     expect(journal.phase).toBe('rollback-failed')
   })
 
-  it('refuses rollback when a create intent has no persisted resource ID', async () => {
+  it('refuses rollback when a create intent has no persisted ID but exact read-back finds a candidate', async () => {
     const test = await harness()
     await test.service.apply({ ...target, ...requestCredential, confirmation: target.hostname })
     const journal = JSON.parse(await readFile(test.config.setupJournalPath, 'utf8')) as {
@@ -260,7 +338,7 @@ describe('Cloudflare setup wizard', () => {
     }
     journal.phase = 'recovery'
     delete journal.resources.app
-    journal.intents.push({ kind: 'app', target: 'ambiguous-app', startedAt: Date.now() })
+    journal.intents.push({ kind: 'app', target: test.cloudflare.apps[0]!.name!, startedAt: Date.now() })
     await writeFile(test.config.setupJournalPath, JSON.stringify(journal, null, 2) + '\n', { mode: 0o600 })
     await expect(test.service.rollback(requestCredential)).rejects.toMatchObject({ code: 'rollback-ambiguous' })
     expect(test.cloudflare.calls.filter(call => call.startsWith('delete-'))).toEqual([])

@@ -1,6 +1,6 @@
 {
   "name": "@ruby1304/dsh-remote",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Independent, mobile-first remote control PWA for a single DeepSeek Harness instance.",
   "type": "module",
   "main": "./dist/index.js",

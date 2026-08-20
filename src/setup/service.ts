@@ -11,7 +11,7 @@ import { z } from 'zod'
 import type { RemoteConfig } from '../config.js'
 import { HttpError } from '../http.js'
 import type { RuntimeSettings } from '../settings.js'
-import { CloudflareApi, type CloudflareClient } from './cloudflare.js'
+import { CloudflareApi, type CloudflareAccount, type CloudflareClient, type CloudflareZone } from './cloudflare.js'
 import type { SetupApplyRequest, SetupCredential, SetupPlanRequest } from './contract.js'
 import { CLOUDFLARE_TOKEN_PERMISSIONS } from './contract.js'
 
@@ -122,6 +122,32 @@ function errorMessage(error: unknown): string {
 
 function equalJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function zoneAccount(zone: CloudflareZone): CloudflareAccount | undefined {
+  const accountId = zone.account?.id?.trim()
+  if (accountId === undefined || accountId.length === 0) return undefined
+  const suppliedName = zone.account?.name?.trim()
+  return {
+    id: accountId,
+    name: suppliedName || `Cloudflare account ${accountId.slice(0, 8)}`,
+  }
+}
+
+function uniqueZoneAccounts(zones: CloudflareZone[]): CloudflareAccount[] {
+  const accounts = new Map<string, CloudflareAccount>()
+  for (const zone of zones) {
+    const account = zoneAccount(zone)
+    if (account !== undefined && !accounts.has(account.id)) accounts.set(account.id, account)
+  }
+  return [...accounts.values()].sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+}
+
+function isDirectZoneChild(hostname: string, zoneName: string): boolean {
+  const suffix = `.${zoneName}`
+  if (!hostname.endsWith(suffix)) return false
+  const label = hostname.slice(0, -suffix.length)
+  return label.length > 0 && !label.includes('.')
 }
 
 function xml(value: string): string {
@@ -317,7 +343,11 @@ export class CloudflareSetupService {
       }
 
       try {
-        await this.#recoverSafeIntents(journal)
+        const cloudflared = await this.#findCloudflared()
+        await this.#ensureLocalOrigin()
+        await this.#ensureLoopbackBinding()
+        await api.verifyToken()
+        await this.#recoverSafeIntents(journal, api)
         const blocking = journal.intents.find(intent => intent.kind !== 'otp-idp' &&
           !this.#intentHasRecordedResource(journal, intent))
         if (blocking !== undefined) {
@@ -325,11 +355,6 @@ export class CloudflareSetupService {
         }
         journal.intents = journal.intents.filter(intent => !this.#intentHasRecordedResource(journal, intent))
         await this.#persistJournal(journal)
-
-        const cloudflared = await this.#findCloudflared()
-        await this.#ensureLocalOrigin()
-        await this.#ensureLoopbackBinding()
-        await api.verifyToken()
 
         const secretPath = join(this.#config.stateDir, 'cloudflare', `tunnel-secret-${journal.installationId}`)
         let tunnelSecret: string | undefined
@@ -527,11 +552,11 @@ export class CloudflareSetupService {
       delete journal.lastError
       await this.#persistJournal(journal)
       try {
-        await this.#recoverSafeIntents(journal)
+        await api.verifyToken()
+        await this.#recoverSafeIntents(journal, api)
         if (journal.intents.length > 0) {
           throw new HttpError(409, 'rollback-ambiguous', 'An external create has no persisted resource ID. Safe rollback will not guess ownership or delete anything.')
         }
-        await api.verifyToken()
         const failures = await this.#rollbackPreflight(journal, api)
         if (failures.length > 0) {
           throw new HttpError(409, 'rollback-drift', `Nothing was deleted because ownership or configuration drifted: ${failures.join('; ')}`)
@@ -590,8 +615,16 @@ export class CloudflareSetupService {
     await this.#ensureLocalOrigin()
     await this.#ensureLoopbackBinding()
     await api.verifyToken()
-    const accounts = await api.listAccounts()
-    if (accounts.length === 0) throw new HttpError(412, 'cloudflare-account-missing', 'The API Token cannot see a Cloudflare account')
+    const zones = await api.listZones()
+    const matchingZones = zones
+      .filter(candidate => input.hostname === candidate.name || input.hostname.endsWith(`.${candidate.name}`))
+    if (matchingZones.length === 0) {
+      throw new HttpError(412, 'cloudflare-zone-missing', 'The hostname is not inside an active zone visible to this token')
+    }
+    const accounts = uniqueZoneAccounts(matchingZones)
+    if (accounts.length === 0) {
+      throw new HttpError(502, 'cloudflare-response-invalid', 'Cloudflare returned matching zones without account ownership details')
+    }
     const selected = input.accountId === undefined
       ? (accounts.length === 1 ? accounts[0] : undefined)
       : accounts.find(account => account.id === input.accountId)
@@ -606,8 +639,8 @@ export class CloudflareSetupService {
         cloudflared,
       }
     }
-    const zones = await api.listZones(selected.id)
-    const zone = zones
+    const zone = matchingZones
+      .filter(candidate => zoneAccount(candidate)?.id === selected.id)
       .filter(candidate => input.hostname === candidate.name || input.hostname.endsWith(`.${candidate.name}`))
       .sort((left, right) => right.name.length - left.name.length)[0]
     if (zone === undefined) throw new HttpError(412, 'cloudflare-zone-missing', 'The hostname is not inside an active zone visible to this token')
@@ -631,6 +664,9 @@ export class CloudflareSetupService {
       api.listAccessPolicies(selected.id),
     ])
     const conflicts: string[] = []
+    if (!isDirectZoneChild(input.hostname, zone.name)) {
+      conflicts.push('The one-click wizard requires a hostname exactly one label below the active zone so default Cloudflare TLS covers it')
+    }
     if (tunnels.some(tunnel => tunnel.name === target.tunnelName)) conflicts.push('A tunnel already uses the generated wizard name')
     if (dns.length > 0) conflicts.push(`DNS already has ${dns.length} record(s) at ${input.hostname}`)
     if (apps.some(app => app.domain === input.hostname || app.name === target.appName)) conflicts.push('An Access application already uses this hostname or wizard name')
@@ -873,29 +909,47 @@ export class CloudflareSetupService {
     await this.#persistJournal(journal)
   }
 
-  async #recoverSafeIntents(journal: Journal): Promise<void> {
+  async #recoverSafeIntents(journal: Journal, api: CloudflareClient): Promise<void> {
     for (const intent of [...journal.intents]) {
       if (this.#intentHasRecordedResource(journal, intent) || intent.kind === 'otp-idp') {
         journal.intents.splice(journal.intents.indexOf(intent), 1)
         continue
       }
-      if (intent.kind !== 'file') continue
-      let existing: Buffer | undefined
-      try {
-        existing = await readFile(intent.target)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
-      if (existing === undefined) {
-        journal.intents.splice(journal.intents.indexOf(intent), 1)
-      } else if (intent.fingerprint !== undefined && sha256(existing) === intent.fingerprint) {
-        if (!journal.resources.files.some(file => file.path === intent.target)) {
-          journal.resources.files.push({ path: intent.target, sha256: intent.fingerprint })
+      if (intent.kind === 'file') {
+        let existing: Buffer | undefined
+        try {
+          existing = await readFile(intent.target)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         }
-        journal.intents.splice(journal.intents.indexOf(intent), 1)
-      } else {
-        throw new HttpError(409, 'file-intent-drift', `A pending wizard file is ambiguous: ${intent.target}`)
+        if (existing === undefined) {
+          journal.intents.splice(journal.intents.indexOf(intent), 1)
+        } else if (intent.fingerprint !== undefined && sha256(existing) === intent.fingerprint) {
+          if (!journal.resources.files.some(file => file.path === intent.target)) {
+            journal.resources.files.push({ path: intent.target, sha256: intent.fingerprint })
+          }
+          journal.intents.splice(journal.intents.indexOf(intent), 1)
+        } else {
+          throw new HttpError(409, 'file-intent-drift', `A pending wizard file is ambiguous: ${intent.target}`)
+        }
+        continue
       }
+
+      let candidates = 0
+      if (intent.kind === 'tunnel') {
+        candidates = (await api.listTunnels(journal.target.accountId))
+          .filter(resource => resource.name === intent.target).length
+      } else if (intent.kind === 'dns') {
+        candidates = (await api.listDnsRecords(journal.target.zoneId, journal.target.hostname))
+          .filter(resource => resource.name === intent.target).length
+      } else if (intent.kind === 'app') {
+        candidates = (await api.listAccessApplications(journal.target.accountId))
+          .filter(resource => resource.name === intent.target && resource.domain === journal.target.hostname).length
+      } else if (intent.kind === 'policy') {
+        candidates = (await api.listAccessPolicies(journal.target.accountId))
+          .filter(resource => resource.name === intent.target).length
+      }
+      if (candidates === 0) journal.intents.splice(journal.intents.indexOf(intent), 1)
     }
     await this.#persistJournal(journal)
   }

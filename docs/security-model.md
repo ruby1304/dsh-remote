@@ -15,6 +15,28 @@ phones may be paired, but this is not a multi-tenant service.
 5. Phone RPC is a strict allowlist with strict payload schemas. It is not a
    gateway to DSH `/api`.
 
+Email OTP is therefore not the only control, and the pairing boundary should
+not be disabled. It is also not accurate to market OTP plus pairing as human
+multi-factor authentication: pairing is a locally authorized device bootstrap,
+not a second identity factor.
+
+## Optional private-network mode
+
+Tailscale is not required for the default Cloudflare deployment. Cloudflare
+Access limits who reaches the hostname, while the independent pairing
+credential limits which approved phone may use DSH Remote. Requiring both
+Cloudflare and Tailscale for every installation would add another account,
+client, and failure mode without replacing either plugin authorization or RPC
+confinement.
+
+For an owner whose threat model requires no public DNS/edge entry point, a
+tailnet-only HTTPS reverse proxy is a reasonable alternative to Cloudflare
+Access. It should still publish only `/m`, keep DSH on loopback, preserve the
+external Host, and keep device pairing and revocation enabled. This mode is a
+manual deployment option in v0.1; the Cloudflare wizard does not install or
+configure Tailscale. Operators should not run both public and tailnet entry
+points accidentally.
+
 ## Phone authority
 
 The phone can list/create sessions with Host defaults, read bounded history,

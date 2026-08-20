@@ -50,8 +50,17 @@ confirmation, writes durable ownership records, verifies the Access challenge,
 and can roll back only unchanged resources proven to be wizard-owned. An OTP
 identity provider is account-global and is always retained.
 
+For a full Cloudflare DNS setup, the one-click path requires a direct child of
+the active zone, such as `dsh.example.com`. Deeper names require Total TLS or an
+advanced/custom certificate and belong in the manual path.
+
 See [Cloudflare deployment](docs/deployment-cloudflare.md), the
 [security model](docs/security-model.md), and [uninstall](docs/uninstall.md).
+
+Tailscale is optional, not a second mandatory gate. Owners who require no
+public edge entry point may use a tailnet-only HTTPS reverse proxy instead of
+Cloudflare Access, while retaining the plugin's pairing and `/m`-only rules.
+That deployment is manual in v0.1.
 
 ## Manual configuration
 

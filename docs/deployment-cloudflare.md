@@ -9,7 +9,10 @@ proxy that preserves the external Host and publishes only `/m`.
    actual listening socket with `lsof`.
 2. Install `cloudflared` yourself and verify it is on `PATH`. The plugin never
    downloads, installs, or updates it.
-3. Choose an unused hostname in an active Cloudflare zone.
+3. Choose an unused hostname exactly one label below an active Cloudflare zone,
+   such as `dsh.example.com`. This is the depth covered by Universal SSL on a
+   full DNS setup. Deeper names require Total TLS or an advanced/custom
+   certificate and are intentionally left to manual setup.
 4. Create a scoped API Token with the five permissions shown in the local UI.
 5. Decide which single email address may receive the Access OTP.
 
@@ -57,9 +60,10 @@ plugin and is prohibited.
 
 The journal is written before each external create. A returned Cloudflare ID is
 persisted before advancing. If the process dies after a create request but
-before an ID was saved, ownership is ambiguous: retry and rollback stop without
-deleting anything. The UI tells the operator which resource needs manual
-inspection.
+before an ID was saved, the wizard performs an exact read-back. Zero candidates
+clears the intent and permits a safe retry. Any candidate keeps ownership
+ambiguous, so retry and rollback stop without deleting anything; the operator
+must inspect that resource manually.
 
 Rollback performs all drift checks before the first delete. It checks resource
 IDs and expected fields, unknown Access child policies, local file hashes, and
@@ -75,3 +79,4 @@ Official API references:
 - https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/policies/methods/create/
 - https://developers.cloudflare.com/api/resources/zero_trust/subresources/identity_providers/methods/create/
 - https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/
+- https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/

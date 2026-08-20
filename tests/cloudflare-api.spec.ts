@@ -9,6 +9,26 @@ function envelope(result: unknown, status = 200) {
 }
 
 describe('Cloudflare HTTP adapter', () => {
+  it('discovers account ownership from Zone Read without calling the accounts endpoint', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      expect(String(url)).toBe('https://api.example.test/zones?status=active&page=1&per_page=50')
+      return envelope([{
+        id: 'zone-id',
+        name: 'example.test',
+        status: 'active',
+        account: { id: 'account-id', name: 'Test account' },
+      }])
+    }) as unknown as typeof fetch
+    const api = new CloudflareApi('unit-token-not-a-real-secret', { fetch: fetcher, baseUrl: 'https://api.example.test' })
+    await expect(api.listZones()).resolves.toEqual([{
+      id: 'zone-id',
+      name: 'example.test',
+      status: 'active',
+      account: { id: 'account-id', name: 'Test account' },
+    }])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('uses bearer auth and the official locally-managed tunnel payload', async () => {
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>
